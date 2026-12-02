@@ -32,6 +32,8 @@ import { CelebratoryWinnerOverlay } from '../components/CelebratoryWinnerOverlay
 interface GameRoomViewProps {
   room: GameRoom;
   user: User | null;
+  isMuted?: boolean;
+  onToggleMute?: () => void;
   onLeaveRoom: () => void;
   onBuyTickets: (count: number) => void;
   onOpenDeposit: () => void;
@@ -52,6 +54,8 @@ function formatSecondsToPersianTime(totalSeconds: number): string {
 export const GameRoomView: React.FC<GameRoomViewProps> = ({
   room,
   user,
+  isMuted: propMuted,
+  onToggleMute,
   onLeaveRoom,
   onBuyTickets,
   onOpenDeposit,
@@ -59,8 +63,10 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 }) => {
   const [ticketBuyCount, setTicketBuyCount] = useState(1);
   const [isBoardOpen, setIsBoardOpen] = useState(false);
-  const [isMuted, setIsMuted] = useState(SoundEngine.getMuted());
+  const [localMuted, setLocalMuted] = useState(SoundEngine.getMuted());
   const [showWinnerOverlay, setShowWinnerOverlay] = useState(false);
+
+  const isMuted = propMuted !== undefined ? propMuted : localMuted;
 
   // Trigger celebration on tombola (full deberna) win or game ended
   useEffect(() => {
@@ -82,9 +88,13 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   }, [room.status, room.winners?.tombola]);
 
   const toggleMute = () => {
-    const next = !isMuted;
-    setIsMuted(next);
-    SoundEngine.setMuted(next);
+    if (onToggleMute) {
+      onToggleMute();
+    } else {
+      const next = !localMuted;
+      setLocalMuted(next);
+      SoundEngine.setMuted(next);
+    }
   };
 
   const handleFastStart = () => {
@@ -94,31 +104,110 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   const totalCardsSold = room.participants?.reduce((sum, p) => sum + p.cardsCount, 0) || 0;
   const maxCards = room.maxCards || 30;
   const isPlaying = room.status === 'playing';
-  const isEnded = room.status === 'ended';
   const isWaiting = room.status === 'waiting';
 
-  const userTickets = room.tickets.filter((t) => t.userId === user?.id);
+  const tickets = room.tickets || [];
+  const userTickets = tickets.filter((t) => t.userId === user?.id);
+  const otherTickets = tickets.filter((t) => t.userId !== user?.id);
+  const orderedTickets = [...userTickets, ...otherTickets];
   const drawnSet = new Set(room.drawnNumbers || []);
+  const totalBuyCost = ticketBuyCount * room.cardPrice;
+  const hasEnoughBalance = (user?.balance || 0) >= totalBuyCost;
+
+  const renderTicketCard = (ticket: Ticket, tIdx: number) => {
+    const isUserTicket = ticket.userId === user?.id;
+    let hitsCount = 0;
+    ticket.matrix.forEach((row) =>
+      row.forEach((val) => {
+        if (val > 0 && drawnSet.has(val)) hitsCount++;
+      })
+    );
+
+    return (
+      <div
+        key={ticket.id || tIdx}
+        className={`rounded-2xl p-2.5 sm:p-3 border transition-all ${
+          isUserTicket
+            ? 'bg-[#121622] border-2 border-amber-400 shadow-xl glow-gold'
+            : 'bg-[#08090d] border border-amber-500/20'
+        }`}
+      >
+        {/* Ticket Top Name & Status */}
+        <div className="pb-2 mb-2 border-b border-amber-500/20 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-xs sm:text-sm font-black text-slate-200 truncate">
+              {ticket.userName}
+            </span>
+            {isUserTicket && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[10px] font-black border border-amber-500/50 shrink-0">
+                برگه شما
+              </span>
+            )}
+          </div>
+          <span className="text-[10px] font-mono tabular-nums font-bold text-amber-300/80 shrink-0">
+            {isPlaying || room.status === 'ended'
+              ? `${hitsCount.toLocaleString('fa-IR')} از ۱۵`
+              : `برگه #${(tIdx + 1).toLocaleString('fa-IR')}`}
+          </span>
+        </div>
+
+        {/* 3 Rows x 9 Columns Matrix */}
+        <div dir="ltr" className="grid grid-rows-3 gap-1 sm:gap-1.5 select-none">
+          {ticket.matrix.map((row, rIdx) => (
+            <div key={rIdx} className="grid grid-cols-9 gap-0.5 sm:gap-1.5">
+              {row.map((val, cIdx) => {
+                const isBlank = val === 0;
+                const isHit = val > 0 && drawnSet.has(val);
+
+                if (isBlank) {
+                  return (
+                    <div
+                      key={cIdx}
+                      className="min-h-[30px] sm:min-h-[36px] rounded-md sm:rounded-lg bg-[#0d1017] border border-amber-500/10 opacity-40"
+                    />
+                  );
+                }
+
+                return (
+                  <div
+                    key={cIdx}
+                    className={`min-h-[30px] sm:min-h-[36px] rounded-md sm:rounded-lg font-black font-mono tabular-nums text-[11px] sm:text-sm flex items-center justify-center transition-all ${
+                      isHit
+                        ? 'bg-[#00a859] text-white shadow-md border border-emerald-300/60'
+                        : 'bg-[#232733] text-slate-100 border border-slate-700/60'
+                    }`}
+                  >
+                    {val}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   // ---------------------------------------------------------------------------
-  // RENDER PHASE 1: PRE-GAME WAITING ROOM / LOBBY (image_a0dd3853.png)
+  // RENDER PHASE 1: PRE-GAME WAITING ROOM / LOBBY
   // ---------------------------------------------------------------------------
   if (isWaiting) {
     return (
       <div className="space-y-4 pb-24 pt-1 max-w-4xl mx-auto px-3 sm:px-4 animate-fade-in text-right">
         {/* Top Header Bar: Balance & Deposit */}
-        <div className="flex items-center justify-between card-3d p-3 rounded-2xl border border-amber-500/25">
+        <div className="flex items-center justify-between gap-2 card-3d p-2.5 sm:p-3 rounded-2xl border border-amber-500/25">
           <div className="flex items-center gap-2">
             <button
               onClick={onLeaveRoom}
-              className="w-9 h-9 rounded-xl bg-[#111319] border border-amber-500/30 text-amber-400 hover:text-white flex items-center justify-center transition-colors"
+              className="w-11 h-11 rounded-xl bg-[#111319] border border-amber-500/30 text-amber-400 hover:text-white flex items-center justify-center transition-colors"
               title="بازگشت به فهرست اتاق‌ها"
+              aria-label="بازگشت به فهرست اتاق‌ها"
             >
               <ArrowRight className="w-5 h-5" />
             </button>
             <button
               onClick={onOpenDeposit}
-              className="h-9 px-4 rounded-xl btn-3d-green text-white font-black text-xs flex items-center gap-1.5 active:scale-95 transition-all shadow-md"
+              className="min-h-[44px] px-3.5 sm:px-4 rounded-xl btn-3d-green text-white font-black text-xs flex items-center gap-1.5 active:scale-95 transition-all shadow-md"
             >
               <Plus className="w-4 h-4" />
               <span>افزایش</span>
@@ -150,6 +239,19 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
             {formatSecondsToPersianTime(room.countdown)}
           </div>
 
+          {/* Fast Start Button when at least 1 ticket has been bought */}
+          {tickets.length > 0 && (
+            <div className="mt-4">
+              <button
+                onClick={handleFastStart}
+                className="px-5 py-2.5 rounded-2xl btn-3d-green text-white font-black text-xs sm:text-sm inline-flex items-center gap-2 shadow-lg active:scale-95 transition-all"
+              >
+                <Zap className="w-4 h-4 text-amber-300" />
+                <span>شروع فوری بازی و قرعه‌کشی</span>
+              </button>
+            </div>
+          )}
+
           {/* Metrics: Sold Cards & Room Capacity */}
           <div className="grid grid-cols-2 gap-4 mt-6 pt-5 border-t border-amber-500/25">
             {/* Left in RTL: ظرفیت اتاق */}
@@ -173,7 +275,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
         {/* Ticket Purchase Card */}
         <div className="card-3d rounded-3xl p-5 border border-amber-500/30 shadow-xl space-y-4">
           <div className="text-center text-xs sm:text-sm font-black text-white">
-            خرید کارت ({room.cardPrice.toLocaleString('fa-IR')} تومان هر کارت)
+            خرید برگه دبرنا ({room.cardPrice.toLocaleString('fa-IR')} تومان هر برگه)
           </div>
 
           {/* Stepper with Green Plus and Crimson Minus */}
@@ -181,7 +283,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
             <button
               onClick={() => setTicketBuyCount((prev) => Math.min(6, prev + 1))}
               className="w-12 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black flex items-center justify-center transition-all active:scale-95 shadow-md"
-              title="افزایش تعداد کارت"
+              title="افزایش تعداد برگه"
             >
               <Plus className="w-5 h-5" />
             </button>
@@ -193,7 +295,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
             <button
               onClick={() => setTicketBuyCount((prev) => Math.max(1, prev - 1))}
               className="w-12 h-11 rounded-xl bg-rose-900/90 hover:bg-rose-800 text-white font-black flex items-center justify-center transition-all active:scale-95 shadow-md"
-              title="کاهش تعداد کارت"
+              title="کاهش تعداد برگه"
             >
               <Minus className="w-5 h-5" />
             </button>
@@ -203,9 +305,23 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
           <div className="flex items-center justify-between text-xs sm:text-sm px-1 font-bold">
             <span className="text-slate-400">مبلغ کل:</span>
             <span className="text-[#FFE600] font-mono text-base font-black">
-              {(ticketBuyCount * room.cardPrice).toLocaleString('fa-IR')} تومان
+              {totalBuyCost.toLocaleString('fa-IR')} تومان
             </span>
           </div>
+
+          {user && !hasEnoughBalance && (
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex items-center justify-between gap-2 text-xs">
+              <span className="text-amber-200 font-bold">
+                موجودی فعلی شما برای خرید کافی نیست.
+              </span>
+              <button
+                onClick={onOpenDeposit}
+                className="px-3 py-1.5 rounded-xl btn-3d-green text-white font-black text-[11px] shrink-0"
+              >
+                شارژ کیف پول
+              </button>
+            </div>
+          )}
 
           {/* Large Gold Purchase Button */}
           {user ? (
@@ -213,17 +329,44 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
               onClick={() => onBuyTickets(ticketBuyCount)}
               className="w-full h-13 rounded-2xl btn-3d-gold text-slate-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 active:scale-98 transition-all shadow-xl"
             >
-              <span>🎮 خرید کارت</span>
+              <span>🎮 خرید برگه دبرنا</span>
             </button>
           ) : (
             <button
               onClick={onOpenAuth}
               className="w-full h-13 rounded-2xl btn-3d-gold text-slate-950 font-black text-sm flex items-center justify-center gap-2 active:scale-98 transition-all shadow-xl"
             >
-              <span>🔐 ورود با پیامک جهت خرید کارت</span>
+              <span>🔐 ورود با پیامک جهت خرید برگه</span>
             </button>
           )}
+        </div>
 
+        {/* Purchased Tickets Preview in Waiting Room */}
+        <div className="card-3d rounded-3xl p-5 border border-amber-500/30 shadow-xl space-y-3">
+          <div className="flex items-center justify-between pb-3 border-b border-amber-500/20">
+            <div className="flex items-center gap-2 text-white font-black text-sm">
+              <Grid className="w-4 h-4 text-amber-400" />
+              <span>برگه‌های دبرنا شما و بازیکنان</span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-xs font-mono">
+              {tickets.length.toLocaleString('fa-IR')} برگه
+            </span>
+          </div>
+
+          {orderedTickets.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {orderedTickets.map((ticket, tIdx) => renderTicketCard(ticket, tIdx))}
+            </div>
+          ) : (
+            <div className="py-6 px-4 rounded-2xl bg-[#080a0f] border border-dashed border-amber-500/25 text-center space-y-1.5">
+              <div className="text-sm font-black text-amber-300">
+                هنوز برگه‌ای در این دور خریداری نشده است
+              </div>
+              <p className="text-xs text-slate-400">
+                پس از کلیک روی دکمه «خرید برگه دبرنا»، جدول ۹۰ عددی برگه‌های شما بلافاصله در همین بخش نمایش داده می‌شود.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Pre-game Persian Voice Caller Settings & Test */}
@@ -249,87 +392,95 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
           </div>
 
           {/* Scrollable list */}
-          <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
-            {room.participants?.map((p, idx) => (
-              <div
-                key={p.id || idx}
-                className="flex items-center justify-between p-3 rounded-2xl bg-[#080a0f] border border-amber-500/20 hover:border-amber-400/50 transition-all"
-              >
-                {/* Left in RTL: Card count badge */}
-                <span className="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-black font-mono">
-                  {p.cardsCount.toLocaleString('fa-IR')} کارت
-                </span>
-
-                {/* Right in RTL: User avatar & Name */}
-                <div className="flex items-center gap-3">
-                  <span className="text-xs sm:text-sm font-bold text-slate-100">
-                    {p.name}
-                    {p.id === user?.id && (
-                      <span className="mr-1.5 text-[10px] text-amber-400 font-bold">(شما)</span>
-                    )}
+          {room.participants?.length > 0 ? (
+            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+              {room.participants.map((p, idx) => (
+                <div
+                  key={p.id || idx}
+                  className="flex items-center justify-between p-3 rounded-2xl bg-[#080a0f] border border-amber-500/20 hover:border-amber-400/50 transition-all"
+                >
+                  {/* Left in RTL: Card count badge */}
+                  <span className="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-black font-mono">
+                    {p.cardsCount.toLocaleString('fa-IR')} کارت
                   </span>
-                  <div className="w-9 h-9 rounded-full ball-3d text-slate-950 font-black text-xs flex items-center justify-center shadow-md border border-amber-300">
-                    {p.avatar || p.name.slice(0, 1)}
+
+                  {/* Right in RTL: User avatar & Name */}
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs sm:text-sm font-bold text-slate-100">
+                      {p.name}
+                      {p.id === user?.id && (
+                        <span className="mr-1.5 text-[10px] text-amber-400 font-bold">(شما)</span>
+                      )}
+                    </span>
+                    <div className="w-9 h-9 rounded-full ball-3d text-slate-950 font-black text-xs flex items-center justify-center shadow-md border border-amber-300">
+                      {p.avatar || p.name.slice(0, 1)}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-4 text-xs text-slate-500 font-bold">
+              اولین بازیکن این میز باشید!
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
   // ---------------------------------------------------------------------------
-  // RENDER PHASE 2: IN-GAME PLAY ARENA (image_5a30d6d0.png)
+  // RENDER PHASE 2: IN-GAME PLAY ARENA
   // ---------------------------------------------------------------------------
   return (
     <div className="space-y-4 pb-24 pt-1 max-w-5xl mx-auto px-3 sm:px-4 animate-fade-in text-right">
-      {/* Top Bar with Prize Boxes & Audio Control (Matching image_5a30d6d0.png) */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 card-3d p-3 rounded-2xl border border-slate-800">
+      {/* Top Bar with Prize Boxes & Audio Control */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 card-3d p-2.5 sm:p-3 rounded-2xl border border-slate-800">
         <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
           <button
             onClick={onLeaveRoom}
-            className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
+            className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
             title="خروج از بازی"
+            aria-label="خروج از بازی"
           >
             <ArrowRight className="w-5 h-5" />
           </button>
 
           <button
             onClick={toggleMute}
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
+            className={`w-11 h-11 rounded-xl border flex items-center justify-center transition-colors ${
               isMuted
                 ? 'bg-rose-500/20 border-rose-500/40 text-rose-400'
                 : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
             }`}
             title={isMuted ? 'روشن کردن صدای گوینده فارسی' : 'قطع صدای گوینده'}
+            aria-label={isMuted ? 'روشن کردن صدای گوینده' : 'قطع صدای گوینده'}
           >
-            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
           </button>
         </div>
 
         {/* Prize Boxes */}
-        <div className="flex items-center gap-3 w-full sm:w-auto justify-center">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:items-center">
           {/* جایزه دبرنا خطی */}
-          <div className="flex-1 sm:flex-none px-4 py-2 rounded-2xl bg-[#0d1017] border-2 border-amber-500/40 text-center min-w-[130px] shadow-lg">
-            <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-amber-300">
-              <Bell className="w-3.5 h-3.5 text-amber-400" />
-              <span>جایزه دبرنا خطی</span>
+          <div className="min-w-0 sm:min-w-[140px] px-2.5 sm:px-4 py-2 rounded-2xl bg-[#0d1017] border-2 border-amber-500/40 text-center shadow-lg">
+            <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-bold text-amber-300 truncate">
+              <Bell className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">جایزه دبرنا خطی</span>
             </div>
-            <div className="text-sm sm:text-base font-black text-white font-mono mt-0.5">
+            <div className="text-xs sm:text-base font-black text-white font-mono tabular-nums mt-0.5 truncate">
               {room.line1Prize.toLocaleString('fa-IR')}
               <span className="text-[10px] text-amber-200/70 font-normal mr-1">تومان</span>
             </div>
           </div>
 
           {/* جایزه دبرنا پر */}
-          <div className="flex-1 sm:flex-none px-4 py-2 rounded-2xl bg-gradient-to-br from-[#241a05] via-[#1a1304] to-[#0c0902] border-2 border-amber-400 text-center min-w-[140px] shadow-xl glow-gold">
-            <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-amber-300">
-              <Trophy className="w-3.5 h-3.5 text-amber-400" />
-              <span>جایزه دبرنا پر</span>
+          <div className="min-w-0 sm:min-w-[150px] px-2.5 sm:px-4 py-2 rounded-2xl bg-gradient-to-br from-[#241a05] via-[#1a1304] to-[#0c0902] border-2 border-amber-400 text-center shadow-xl glow-gold">
+            <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-bold text-amber-300 truncate">
+              <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">جایزه دبرنا پر</span>
             </div>
-            <div className="text-sm sm:text-base font-black text-[#FFE600] font-mono mt-0.5">
+            <div className="text-xs sm:text-base font-black text-[#FFE600] font-mono tabular-nums mt-0.5 truncate">
               {room.tombolaPrize.toLocaleString('fa-IR')}
               <span className="text-[10px] text-amber-200/80 font-normal mr-1">تومان</span>
             </div>
@@ -360,19 +511,19 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
           <div className="flex items-center justify-center gap-2 flex-wrap">
             <button
               onClick={() => setIsBoardOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-[#111319] hover:bg-[#1a1d26] border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111319] hover:bg-[#1a1d26] border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
             >
-              <Grid className="w-3.5 h-3.5 text-amber-400" />
-              <span>تابلوی کامل ۹۰ شماره ({room.drawnNumbers?.length || 0} شماره خارج شده)</span>
+              <Grid className="w-4 h-4 text-amber-400" />
+              <span>تابلوی ۹۰ شماره ({(room.drawnNumbers?.length || 0).toLocaleString('fa-IR')})</span>
             </button>
 
             <button
               onClick={() => setShowWinnerOverlay(true)}
-              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-600/30 via-yellow-500/30 to-amber-600/30 hover:from-amber-600/50 hover:to-yellow-500/50 border border-amber-400/60 text-[#FFE600] text-xs font-black flex items-center gap-1.5 transition-all shadow-md active:scale-95"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600/30 via-yellow-500/30 to-amber-600/30 hover:from-amber-600/50 hover:to-yellow-500/50 border border-amber-400/60 text-[#FFE600] text-xs font-black flex items-center gap-1.5 transition-all shadow-md active:scale-95"
               title="مشاهده جشن پیروزی برندگان این دور"
             >
-              <Trophy className="w-3.5 h-3.5 text-amber-400" />
-              <span>جشن قهرمانان 🏆</span>
+              <Trophy className="w-4 h-4 text-amber-400" />
+              <span>جشن قهرمانان</span>
             </button>
           </div>
         </div>
@@ -410,72 +561,30 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
       {/* Multi-Ticket Arena Grid */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1 text-xs text-slate-400 font-medium">
-          <span>کارت‌های بازی ({room.tickets.length} کارت فعال)</span>
+          <span>برگه‌های بازی ({tickets.length.toLocaleString('fa-IR')} برگه فعال)</span>
           <span className="text-emerald-400 font-bold">خانه سبز = شماره قرعه‌کشی شده</span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {room.tickets.map((ticket, tIdx) => {
-            const isUserTicket = ticket.userId === user?.id;
-
-            return (
-              <div
-                key={ticket.id || tIdx}
-                className={`rounded-2xl p-3 border transition-all ${
-                  isUserTicket
-                    ? 'bg-[#121622] border-2 border-amber-400 shadow-xl glow-gold'
-                    : 'bg-[#08090d] border border-amber-500/20'
-                }`}
-              >
-                {/* Ticket Top Name */}
-                <div className="text-center pb-2 mb-2 border-b border-amber-500/20 flex items-center justify-center gap-2">
-                  <span className="text-xs sm:text-sm font-black text-slate-200">
-                    {ticket.userName}
-                  </span>
-                  {isUserTicket && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[10px] font-black border border-amber-500/50">
-                      کارت شما 👤
-                    </span>
-                  )}
-                </div>
-
-                {/* 3 Rows x 9 Columns Matrix */}
-                <div className="grid grid-rows-3 gap-1.5 select-none">
-                  {ticket.matrix.map((row, rIdx) => (
-                    <div key={rIdx} className="grid grid-cols-9 gap-1 sm:gap-1.5">
-                      {row.map((val, cIdx) => {
-                        const isBlank = val === 0;
-                        const isHit = val > 0 && drawnSet.has(val);
-
-                        if (isBlank) {
-                          return (
-                            <div
-                              key={cIdx}
-                              className="aspect-square rounded-lg bg-slate-900/40 opacity-20"
-                            />
-                          );
-                        }
-
-                        return (
-                          <div
-                            key={cIdx}
-                            className={`aspect-square rounded-lg font-black text-xs sm:text-sm flex items-center justify-center transition-all ${
-                              isHit
-                                ? 'bg-[#00a859] text-white shadow-md scale-102 font-black' // Green matched cell as in image_5a30d6d0.png
-                                : 'bg-[#232733] text-slate-200' // Dark slate cell
-                            }`}
-                          >
-                            {val}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        {orderedTickets.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {orderedTickets.map((ticket, tIdx) => renderTicketCard(ticket, tIdx))}
+          </div>
+        ) : (
+          <div className="card-3d rounded-3xl p-6 border border-amber-500/25 text-center space-y-3">
+            <div className="text-sm font-black text-amber-300">
+              در این دور هیچ برگه‌ای ثبت نشده است
+            </div>
+            <p className="text-xs text-slate-400">
+              می‌توانید به لابی برگردید و اتاق دیگری را انتخاب کنید یا منتظر شروع دور بعدی بمانید.
+            </p>
+            <button
+              onClick={onLeaveRoom}
+              className="px-5 py-2.5 rounded-xl btn-3d-gold text-slate-950 font-black text-xs"
+            >
+              بازگشت به تالارها
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 90 Ball Board Modal */}

@@ -7,10 +7,11 @@ import React, { useState } from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 
 interface RulesViewProps {
+  rulesText?: string;
   onBack?: () => void;
 }
 
-export const RulesView: React.FC<RulesViewProps> = ({ onBack }) => {
+export const RulesView: React.FC<RulesViewProps> = ({ rulesText, onBack }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   const faqs = [
@@ -34,35 +35,35 @@ export const RulesView: React.FC<RulesViewProps> = ({ onBack }) => {
 
   return (
     <div className="space-y-4 pb-24 pt-1 max-w-4xl mx-auto px-3 sm:px-4 animate-fade-in text-right">
-      {/* Top Header matching image_91e9fb18.png */}
+      {/* Top Header */}
       <div className="relative flex items-center justify-between pb-2 mb-1">
         {onBack ? (
           <button
             onClick={onBack}
-            className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
+            className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
             title="بازگشت"
+            aria-label="بازگشت"
           >
             <ArrowRight className="w-5 h-5" />
           </button>
         ) : (
-          <div className="w-9" />
+          <div className="w-11" />
         )}
 
         <div className="text-center absolute inset-x-0 pointer-events-none">
-          <h1 className="text-base sm:text-lg font-black text-white flex items-center justify-center gap-1.5">
-            <span>قوانین و مقررات</span>
-            <span>📜</span>
-          </h1>
+          <h1 className="text-base sm:text-lg font-black text-white">قوانین و مقررات</h1>
         </div>
 
-        <div className="w-9" />
+        <div className="w-11" />
       </div>
 
-      {/* 1. Target Badge Hero (Matching image_91e9fb18.png) */}
-      <div className="rounded-2xl bg-[#0e162f] border border-slate-800 p-5 shadow-lg text-center flex flex-col items-center justify-center space-y-1">
+      {/* 1. Target Badge Hero */}
+      <div className="rounded-2xl bg-[#0e162f] border border-slate-800 p-5 shadow-lg text-center flex flex-col items-center justify-center space-y-1.5">
         <span className="text-2xl mb-1">🎯</span>
         <h2 className="text-base sm:text-lg font-black text-white">قوانین بازی دبرنا</h2>
-        <p className="text-xs text-slate-400">آشنایی کامل با نحوه بازی و برنده شدن</p>
+        <p className="text-xs text-slate-300 max-w-xl leading-relaxed">
+          {rulesText || 'آشنایی کامل با نحوه بازی و برنده شدن'}
+        </p>
       </div>
 
       {/* 2. Three Metric Cards Row (Matching image_91e9fb18.png) */}
@@ -190,13 +191,17 @@ export const RulesView: React.FC<RulesViewProps> = ({ onBack }) => {
                 <button
                   type="button"
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="w-full p-3.5 flex items-center justify-between text-right text-xs font-bold text-slate-200 hover:text-white"
+                  className="w-full min-h-[48px] p-3.5 flex items-center justify-between gap-2 text-right text-xs font-bold text-slate-200 hover:text-white"
                 >
-                  <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   <span>{faq.q}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-amber-400 shrink-0 transition-transform ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
                 {isOpen && (
-                  <div className="px-4 pb-3.5 pt-1 text-[11px] text-slate-400 border-t border-slate-800/80 leading-relaxed">
+                  <div className="px-4 pb-3.5 pt-1 text-[11px] text-slate-300 border-t border-slate-800/80 leading-relaxed">
                     {faq.a}
                   </div>
                 )}

@@ -14,21 +14,48 @@ import {
   Trophy,
   CheckCircle2,
   Lock,
+  Sparkles,
 } from 'lucide-react';
 import { sendOtp, verifyOtp } from '../services/api';
-import { User } from '../types';
+import { User, SiteSettings } from '../types';
 
 interface AuthViewProps {
+  siteSettings?: SiteSettings;
   onSuccess: (user: User, token: string) => void;
 }
 
-export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
+function normalizeDigits(val: string): string {
+  return val
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
+function normalizeIranPhone(val: string): string {
+  let digits = normalizeDigits(val).replace(/\D/g, '');
+  if (digits.startsWith('0098') && digits.length >= 14) {
+    digits = '0' + digits.slice(4);
+  } else if (digits.startsWith('98') && digits.length >= 12) {
+    digits = '0' + digits.slice(2);
+  } else if (digits.length === 10 && digits.startsWith('9')) {
+    digits = '0' + digits;
+  }
+  return digits.slice(0, 11);
+}
+
+export const AuthView: React.FC<AuthViewProps> = ({ siteSettings, onSuccess }) => {
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
+  const [previewCode, setPreviewCode] = useState<string | null>(null);
+  const [isTestMode, setIsTestMode] = useState(false);
   const [countdown, setCountdown] = useState(120);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const siteTitle = siteSettings?.siteTitle || 'دبرنا لند';
+  const siteSubtitle =
+    siteSettings?.siteSubtitle || 'پادشاهی دبرنا آنلاین، رقابت‌های زنده و جوایز میلیونی';
+  const registrationDisabled = siteSettings?.registrationEnabled === false;
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -42,7 +69,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
     if (e) e.preventDefault();
     setError(null);
 
-    const cleanPhone = phone.trim();
+    const cleanPhone = normalizeIranPhone(phone);
     if (!/^09\d{9}$/.test(cleanPhone)) {
       setError('لطفاً شماره موبایل معتبر ۱۱ رقمی (شروع با ۰۹) وارد نمایید.');
       return;
@@ -50,10 +77,19 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
 
     setIsLoading(true);
     try {
-      await sendOtp(cleanPhone);
+      const res = await sendOtp(cleanPhone);
+      setPhone(cleanPhone);
       setStep('code');
       setCountdown(120);
-      setCode('');
+      if (res.testMode && res.previewCode) {
+        setIsTestMode(true);
+        setPreviewCode(res.previewCode);
+        setCode(res.previewCode);
+      } else {
+        setIsTestMode(false);
+        setPreviewCode(null);
+        setCode('');
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'خطا در ارسال پیامک کد ورود');
     } finally {
@@ -65,14 +101,17 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
     if (e) e.preventDefault();
     setError(null);
 
-    if (!code || code.length < 5) {
+    const cleanPhone = normalizeDigits(phone).replace(/\D/g, '');
+    const cleanCode = normalizeDigits(code).replace(/\D/g, '');
+
+    if (!cleanCode || cleanCode.length < 5) {
       setError('لطفاً کد ۵ رقمی پیامک شده را به صورت کامل وارد فرمایید.');
       return;
     }
 
     setIsLoading(true);
     try {
-      const res = await verifyOtp(phone.trim(), code.trim());
+      const res = await verifyOtp(cleanPhone, cleanCode);
       if (res.user && res.token) {
         onSuccess(res.user, res.token);
       } else {
@@ -86,7 +125,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#030406] text-slate-100 flex flex-col items-center justify-center p-4 relative overflow-hidden font-['Vazirmatn',sans-serif] selection:bg-amber-500 selection:text-black">
+    <div className="min-h-dvh w-full bg-[#030406] text-slate-100 flex flex-col items-center justify-center p-4 pt-safe pb-safe relative overflow-hidden font-['Vazirmatn',sans-serif] selection:bg-amber-500 selection:text-black">
       {/* Dynamic Background Luxury Radial Glow & Rays */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full gold-radial-aura opacity-30" />
@@ -108,10 +147,10 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-[#FFE600] to-amber-400 tracking-tight">
-            دبــرنا لنــد
+            {siteTitle}
           </h1>
           <p className="text-xs sm:text-sm text-amber-200/75 mt-1 font-bold">
-            پادشاهی دبرنا آنلاین، رقابت‌های زنده و جوایز میلیونی
+            {siteSubtitle}
           </p>
         </div>
 
@@ -123,7 +162,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
               {step === 'phone' ? (
                 <>
                   <Phone className="w-5 h-5 text-amber-400" />
-                  <span>ورود / ثبت‌نام در دبرنا لند</span>
+                  <span>ورود / ثبت‌نام در {siteTitle}</span>
                 </>
               ) : (
                 <>
@@ -135,15 +174,46 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
             <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
               {step === 'phone'
                 ? 'برای ورود به حساب کاربری و دسترسی به میزهای بازی، شماره همراه خود را وارد نمایید:'
-                : `کد تایید ۵ رقمی پیامک شده به شماره ${phone} را وارد نمایید:`}
+                : `کد تایید ارسال شده به شماره ${phone} را وارد نمایید:`}
             </p>
           </div>
+
+          {registrationDisabled && (
+            <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-amber-300 text-xs text-center font-bold">
+              ثبت‌نام کاربران جدید موقتاً بسته است؛ کاربران فعلی می‌توانند وارد شوند.
+            </div>
+          )}
 
           {/* Error Alert */}
           {error && (
             <div className="mb-4 p-3 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2 animate-fade-in">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {/* Test Mode OTP Display Banner */}
+          {isTestMode && previewCode && step === 'code' && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-[#1f1906] border-2 border-amber-400/60 text-amber-200 text-xs shadow-lg glow-gold">
+              <div className="flex items-center justify-between gap-2 mb-1.5 font-bold">
+                <span className="flex items-center gap-1.5 text-amber-300">
+                  <Sparkles className="w-4 h-4 text-[#FFE600]" />
+                  حالت تست احراز هویت پیامکی
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCode(previewCode)}
+                  className="font-mono bg-black/70 hover:bg-black px-3 py-1 rounded-xl text-[#FFE600] text-sm font-black tracking-widest border border-amber-500/50 transition-colors"
+                  title="کلیک برای جایگذاری کد"
+                >
+                  {previewCode}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                در حالت تست پیامک واقعی ارسال نمی‌شود. کد تست{' '}
+                <span className="font-mono font-bold text-[#FFE600]">{previewCode}</span> به صورت
+                خودکار قرار داده شد (کد ثابت <span className="font-mono font-bold text-amber-300">12345</span> نیز معتبر است).
+              </p>
             </div>
           )}
 
@@ -157,12 +227,13 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
                 <div className="relative">
                   <input
                     type="tel"
+                    inputMode="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="۰۹xxxxxxxxx"
-                    maxLength={11}
+                    onChange={(e) => setPhone(normalizeIranPhone(e.target.value))}
+                    placeholder="09123456789"
+                    maxLength={14}
                     dir="ltr"
-                    className="w-full h-13 bg-[#08090d] border-2 border-amber-500/30 focus:border-amber-400 rounded-2xl px-4 text-center font-mono text-lg font-bold tracking-wider text-[#FFE600] outline-none transition-all placeholder:text-slate-600 focus:shadow-[0_0_20px_rgba(245,158,11,0.25)]"
+                    className="w-full h-13 bg-[#08090d] border-2 border-amber-500/30 focus:border-amber-400 rounded-2xl px-4 text-center font-mono text-base sm:text-lg font-bold tracking-wider text-[#FFE600] outline-none transition-all placeholder:text-slate-600 focus:shadow-[0_0_20px_rgba(245,158,11,0.25)]"
                   />
                   <div className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
                     +۹۸
@@ -170,10 +241,24 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                <span>شماره تستی سریع:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhone('09123456789');
+                    setError(null);
+                  }}
+                  className="min-h-[36px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/25 text-amber-300 font-mono text-xs transition-colors"
+                >
+                  09123456789
+                </button>
+              </div>
+
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-13 rounded-2xl btn-3d-gold text-slate-950 font-black text-sm flex items-center justify-center gap-2 active:scale-98 transition-all shadow-xl disabled:opacity-50 mt-2"
+                className="w-full min-h-[48px] rounded-2xl btn-3d-gold text-slate-950 font-black text-sm flex items-center justify-center gap-2 active:scale-98 transition-all shadow-xl disabled:opacity-50 mt-2"
               >
                 {isLoading ? (
                   <span>در حال ارسال پیامک...</span>
@@ -193,20 +278,24 @@ export const AuthView: React.FC<AuthViewProps> = ({ onSuccess }) => {
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                  onChange={(e) => setCode(normalizeDigits(e.target.value).replace(/\D/g, '').slice(0, 6))}
                   placeholder="— — — — —"
-                  maxLength={5}
+                  maxLength={6}
                   dir="ltr"
                   autoFocus
-                  className="w-full h-14 bg-[#08090d] border-2 border-amber-400 rounded-2xl text-center font-mono text-2xl tracking-[0.5em] text-[#FFE600] outline-none transition-all shadow-[0_0_25px_rgba(245,158,11,0.2)]"
+                  className="w-full h-14 bg-[#08090d] border-2 border-amber-400 rounded-2xl text-center font-mono text-2xl tracking-[0.28em] sm:tracking-[0.5em] text-[#FFE600] outline-none transition-all shadow-[0_0_25px_rgba(245,158,11,0.2)]"
                 />
               </div>
 
               <div className="flex items-center justify-between text-xs text-slate-400 px-1">
                 <button
                   type="button"
-                  onClick={() => setStep('phone')}
+                  onClick={() => {
+                    setStep('phone');
+                    setError(null);
+                  }}
                   className="flex items-center gap-1 hover:text-amber-300 transition-colors"
                 >
                   <ArrowRight className="w-3.5 h-3.5" />

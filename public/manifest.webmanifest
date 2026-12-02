@@ -1,0 +1,41 @@
+{
+  "id": "/",
+  "name": "دبرنا لند - تومبالاپلاس",
+  "short_name": "دبرنا لند",
+  "description": "پلتفرم آنلاین و همزمان بازی دبرنا (تومبالا) با اتاق‌های زنده، گوینده صوتی فارسی، گردونه شانس و کیف پول.",
+  "dir": "rtl",
+  "lang": "fa",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#030406",
+  "background_color": "#030406",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

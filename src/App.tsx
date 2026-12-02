@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { AuthModal } from './components/AuthModal';
 import { DepositModal } from './components/DepositModal';
 import { GatewayCheckoutModal } from './components/GatewayCheckoutModal';
+import { AdminAuthModal } from './components/AdminAuthModal';
 import { DashboardView } from './views/DashboardView';
 import { LobbyView } from './views/LobbyView';
 import { GameRoomView } from './views/GameRoomView';
@@ -17,46 +18,82 @@ import { WalletView } from './views/WalletView';
 import { RulesView } from './views/RulesView';
 import { ProfileView } from './views/ProfileView';
 import { AuthView } from './views/AuthView';
+import { AdminPanelView } from './views/AdminPanelView';
+import { PWAStatusNotices } from './components/PWAInstallBanner';
 import { socket } from './services/socket';
-import { fetchMe, fetchRooms } from './services/api';
-import { User, GameRoom, TabType, Transaction } from './types';
+import { fetchRooms, fetchSiteSettings, setAuthToken, setAdminAuthToken } from './services/api';
+import { User, GameRoom, TabType, Transaction, Ticket, AdminAccount, SiteSettings } from './types';
 import { SoundEngine } from './utils/audio';
+
+const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  siteTitle: 'دبرنا لند',
+  siteSubtitle: 'آنلاین زنده VIP',
+  announcementText: '**اطلاعیه مهم دبرنا لند: ۲۴ ساعت یک بار و مبلغ برداشت نیز نامحدود می‌باشد**',
+  showAnnouncement: true,
+  supportTelegram: '@DebernaLand_Support',
+  minDeposit: 10000,
+  minWithdraw: 50000,
+  wheelEnabled: true,
+  wheelSpinPrice: 10000,
+  registrationEnabled: true,
+  maintenanceMode: false,
+  maintenanceMessage: 'سایت در حال بروزرسانی فنی است. لطفاً دقایقی دیگر مجدداً تلاش فرمایید.',
+  rulesText: 'کارت دبرنا شامل ۳ ردیف و ۹ ستون (۱۵ عدد) است. برنده خط اول و دبرنا پر بلافاصله جایزه دریافت می‌کنند.',
+};
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [isLoadingAuth] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('home');
   const [isInLobby, setIsInLobby] = useState(false);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [rooms, setRooms] = useState<GameRoom[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [isConnected, setIsConnected] = useState(socket.connected);
   const [isMuted, setIsMuted] = useState(SoundEngine.getMuted());
+
+  // Admin state
+  const [admin, setAdmin] = useState<AdminAccount | null>(null);
+  const [isAdminMode, setIsAdminMode] = useState(false);
+  const [isAdminAuthOpen, setIsAdminAuthOpen] = useState(false);
 
   // Modals state
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isDepositOpen, setIsDepositOpen] = useState(false);
   const [checkoutData, setCheckoutData] = useState<{ trackingCode: string; amount: number; gateway: string } | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Initialize user & initial rooms
+  const activeRoomIdRef = useRef<string | null>(null);
+  const userRef = useRef<User | null>(null);
+
   useEffect(() => {
-    const savedToken = localStorage.getItem('deberna_token');
-    if (savedToken) setToken(savedToken);
+    activeRoomIdRef.current = activeRoomId;
+  }, [activeRoomId]);
 
-    fetchMe(savedToken || undefined)
-      .then((res) => {
-        if (res.user) setUser(res.user);
-      })
-      .catch((e) => console.log('Initial user load:', e))
-      .finally(() => {
-        setIsLoadingAuth(false);
-      });
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = setTimeout(() => setToastMessage(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toastMessage]);
+
+  // Initialize initial rooms & site settings
+  useEffect(() => {
     fetchRooms()
       .then((res) => {
         if (res.rooms) setRooms(res.rooms);
       })
       .catch((e) => console.log('Initial rooms load:', e));
+
+    fetchSiteSettings()
+      .then((res) => {
+        if (res.settings) setSiteSettings(res.settings);
+      })
+      .catch((e) => console.log('Initial site settings load:', e));
   }, []);
 
   // Setup Socket listeners
@@ -64,6 +101,14 @@ export default function App() {
     function onConnect() {
       setIsConnected(true);
       socket.emit('join:lobby');
+      if (activeRoomIdRef.current) {
+        socket.emit('join:room', {
+          roomId: activeRoomIdRef.current,
+          userId: userRef.current?.id || 'guest',
+          userName: userRef.current?.name || 'مهمان',
+          userAvatar: userRef.current?.avatar,
+        });
+      }
     }
 
     function onDisconnect() {
@@ -104,8 +149,24 @@ export default function App() {
       );
     }
 
-    function onTicketBought({ balance }: { tickets: any[]; balance: number }) {
+    function onTicketBought({ roomId, tickets, balance }: { roomId?: string; tickets: Ticket[]; balance: number }) {
       setUser((prev) => (prev ? { ...prev, balance } : null));
+      if (tickets && tickets.length > 0) {
+        const targetRoomId = roomId || tickets[0]?.roomId;
+        if (targetRoomId) {
+          setRooms((prev) =>
+            prev.map((r) => {
+              if (r.id !== targetRoomId) return r;
+              const existingIds = new Set(r.tickets.map((t) => t.id));
+              const mergedTickets = [...r.tickets];
+              tickets.forEach((t) => {
+                if (!existingIds.has(t.id)) mergedTickets.push(t);
+              });
+              return { ...r, tickets: mergedTickets };
+            })
+          );
+        }
+      }
     }
 
     function onBalanceUpdated({ userId, balance, stats }: { userId: string; balance: number; stats: any }) {
@@ -115,8 +176,12 @@ export default function App() {
       });
     }
 
+    function onSiteSettingsUpdated(settings: SiteSettings) {
+      setSiteSettings(settings);
+    }
+
     function onErrorMsg({ message }: { message: string }) {
-      alert(message);
+      setToastMessage(message);
     }
 
     socket.on('connect', onConnect);
@@ -128,6 +193,7 @@ export default function App() {
     socket.on('room:game_ended', onGameEnded);
     socket.on('ticket:bought', onTicketBought);
     socket.on('user:balance_updated', onBalanceUpdated);
+    socket.on('site:settings_updated', onSiteSettingsUpdated);
     socket.on('error:message', onErrorMsg);
 
     if (socket.connected) {
@@ -144,11 +210,18 @@ export default function App() {
       socket.off('room:game_ended', onGameEnded);
       socket.off('ticket:bought', onTicketBought);
       socket.off('user:balance_updated', onBalanceUpdated);
+      socket.off('site:settings_updated', onSiteSettingsUpdated);
       socket.off('error:message', onErrorMsg);
     };
   }, []);
 
   const handleJoinRoom = (roomId: string) => {
+    if (activeRoomId && activeRoomId !== roomId) {
+      socket.emit('leave:room', {
+        roomId: activeRoomId,
+        userId: user?.id || 'guest',
+      });
+    }
     setActiveRoomId(roomId);
     socket.emit('join:room', {
       roomId,
@@ -188,18 +261,48 @@ export default function App() {
   };
 
   const handleAuthSuccess = (authedUser: User, authedToken: string) => {
-    setUser(authedUser);
+    setAuthToken(authedToken);
     setToken(authedToken);
-    localStorage.setItem('deberna_token', authedToken);
+    setUser(authedUser);
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('deberna_token');
+    if (activeRoomId) {
+      socket.emit('leave:room', {
+        roomId: activeRoomId,
+        userId: user?.id || 'guest',
+      });
+    }
+    setAuthToken(null);
+    setAdminAuthToken(null);
+    setAdmin(null);
+    setIsAdminMode(false);
     setUser(null);
     setToken(null);
     setActiveTab('home');
     setIsInLobby(false);
     setActiveRoomId(null);
+  };
+
+  const handleOpenAdminFromProfile = () => {
+    if (admin) {
+      setIsAdminMode(true);
+    } else {
+      setIsAdminAuthOpen(true);
+    }
+  };
+
+  const handleAdminAuthSuccess = (authedAdmin: AdminAccount, adminToken: string) => {
+    setAdminAuthToken(adminToken);
+    setAdmin(authedAdmin);
+    setIsAdminAuthOpen(false);
+    setIsAdminMode(true);
+  };
+
+  const handleAdminLogout = () => {
+    setAdminAuthToken(null);
+    setAdmin(null);
+    setIsAdminMode(false);
   };
 
   const handleUpdateUser = (updated: Partial<User>) => {
@@ -210,12 +313,18 @@ export default function App() {
     setCheckoutData({ trackingCode, amount, gateway });
   };
 
-  const handleCheckoutSuccess = (newBalance: number, tx: Transaction) => {
+  const handleCheckoutSuccess = (newBalance: number, _tx: Transaction) => {
     setUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
     setCheckoutData(null);
   };
 
   const handleTabChange = (tab: TabType) => {
+    if (activeRoomId) {
+      socket.emit('leave:room', {
+        roomId: activeRoomId,
+        userId: user?.id || 'guest',
+      });
+    }
     setActiveTab(tab);
     setIsInLobby(false);
     setActiveRoomId(null);
@@ -226,7 +335,7 @@ export default function App() {
   // 1. Initial Authentication Loading State
   if (isLoadingAuth) {
     return (
-      <div className="min-h-screen bg-[#030406] flex flex-col items-center justify-center p-4 font-['Vazirmatn',sans-serif]">
+      <div className="min-h-dvh bg-[#030406] flex flex-col items-center justify-center p-4 font-['Vazirmatn',sans-serif]">
         <div className="relative">
           <div className="w-20 h-20 rounded-3xl ball-3d border-2 border-amber-300 shadow-[0_0_40px_rgba(245,158,11,0.6)] flex items-center justify-center text-slate-950 font-black text-3xl animate-bounce">
             🎲
@@ -244,16 +353,58 @@ export default function App() {
   }
 
   // 2. Mandatory First Screen: Registration & Login Gateway
-  // Without completing registration/login, user cannot access any part of the site
   if (!user) {
-    return <AuthView onSuccess={handleAuthSuccess} />;
+    return <AuthView siteSettings={siteSettings} onSuccess={handleAuthSuccess} />;
+  }
+
+  // 3. Dedicated Admin Panel Mode (accessible exclusively after signing in via Profile)
+  if (isAdminMode && admin) {
+    return (
+      <AdminPanelView
+        admin={admin}
+        siteSettings={siteSettings}
+        onSiteSettingsUpdated={setSiteSettings}
+        onExitToApp={() => setIsAdminMode(false)}
+        onAdminLogout={handleAdminLogout}
+      />
+    );
+  }
+
+  // 4. Maintenance mode screen
+  if (siteSettings.maintenanceMode && !isAdminMode) {
+    return (
+      <div className="min-h-dvh bg-[#030406] text-slate-100 flex flex-col items-center justify-center p-4 font-['Vazirmatn',sans-serif] text-center">
+        <div className="max-w-md w-full card-3d rounded-3xl p-7 border-2 border-amber-500/40 shadow-2xl space-y-4">
+          <div className="w-16 h-16 rounded-2xl ball-3d border border-amber-300 text-slate-950 text-3xl flex items-center justify-center mx-auto">
+            🛠️
+          </div>
+          <h1 className="text-lg font-black text-[#FFE600]">{siteSettings.siteTitle} در حال بروزرسانی است</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">{siteSettings.maintenanceMessage}</p>
+          <div className="pt-2 flex flex-col gap-2">
+            <button
+              onClick={handleOpenAdminFromProfile}
+              className="w-full min-h-[44px] h-11 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-500/35 text-amber-300 text-xs font-bold"
+            >
+              ورود مدیران به پنل مدیریت
+            </button>
+          </div>
+        </div>
+        <AdminAuthModal
+          isOpen={isAdminAuthOpen}
+          defaultPhone={user.phone}
+          onClose={() => setIsAdminAuthOpen(false)}
+          onSuccess={handleAdminAuthSuccess}
+        />
+      </div>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-[#030406] text-slate-100 flex flex-col font-['Vazirmatn',sans-serif]">
-      {/* Header matching Tombola+ Top Bar */}
+    <div className="min-h-dvh bg-[#030406] text-slate-100 flex flex-col font-['Vazirmatn',sans-serif]">
+      {/* Compact Sticky Mobile/Desktop Header */}
       <Header
         user={user}
+        siteSettings={siteSettings}
         isConnected={isConnected}
         isMuted={isMuted}
         onToggleMute={handleToggleMute}
@@ -262,20 +413,36 @@ export default function App() {
         onNavigateTab={(tab) => handleTabChange(tab)}
       />
 
+      <PWAStatusNotices />
+
+      {toastMessage && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md px-4 py-3 rounded-2xl bg-[#1a0b0e] border border-rose-500/60 text-rose-200 text-xs sm:text-sm font-bold shadow-2xl flex items-center justify-between gap-3">
+          <span>{toastMessage}</span>
+          <button
+            onClick={() => setToastMessage(null)}
+            className="text-rose-300 hover:text-white text-xs font-black px-2.5 py-1.5 rounded-lg bg-rose-500/20 shrink-0"
+          >
+            بستن
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area */}
-      <main className="flex-1 w-full pt-3 pb-8">
+      <main className={`flex-1 w-full pt-3 ${activeRoomId ? 'pb-8' : 'pb-20 sm:pb-24'}`}>
         {/* Priority 1: Inside a live game room table */}
         {activeRoomId && activeRoom ? (
           <GameRoomView
             room={activeRoom}
             user={user}
+            isMuted={isMuted}
+            onToggleMute={handleToggleMute}
             onLeaveRoom={handleLeaveRoom}
             onBuyTickets={handleBuyTickets}
             onOpenDeposit={() => setIsDepositOpen(true)}
             onOpenAuth={() => setIsAuthOpen(true)}
           />
         ) : isInLobby ? (
-          /* Priority 2: Inside Lobby View (image_5f4c20e9.png) */
+          /* Priority 2: Inside Lobby View */
           <LobbyView
             rooms={rooms}
             onSelectRoom={handleJoinRoom}
@@ -299,6 +466,8 @@ export default function App() {
             {activeTab === 'wheel' && (
               <LuckyWheelView
                 user={user}
+                wheelEnabled={siteSettings.wheelEnabled}
+                wheelSpinPrice={siteSettings.wheelSpinPrice}
                 onUpdateUser={handleUpdateUser}
                 onOpenDeposit={() => setIsDepositOpen(true)}
                 onOpenAuth={() => setIsAuthOpen(true)}
@@ -309,6 +478,7 @@ export default function App() {
             {activeTab === 'wallet' && (
               <WalletView
                 user={user}
+                minWithdraw={siteSettings.minWithdraw}
                 onOpenDeposit={() => setIsDepositOpen(true)}
                 onUpdateUser={handleUpdateUser}
                 onOpenAuth={() => setIsAuthOpen(true)}
@@ -317,16 +487,21 @@ export default function App() {
             )}
 
             {activeTab === 'rules' && (
-              <RulesView onBack={() => handleTabChange('home')} />
+              <RulesView
+                rulesText={siteSettings.rulesText}
+                onBack={() => handleTabChange('home')}
+              />
             )}
 
             {activeTab === 'profile' && (
               <ProfileView
                 user={user}
                 isMuted={isMuted}
+                isAdminActive={!!admin}
                 onToggleMute={handleToggleMute}
                 onLogout={handleLogout}
                 onOpenAuth={() => setIsAuthOpen(true)}
+                onOpenAdminPanel={handleOpenAdminFromProfile}
                 onUpdateUser={handleUpdateUser}
                 onBack={() => handleTabChange('home')}
               />
@@ -351,10 +526,18 @@ export default function App() {
         onSuccess={handleAuthSuccess}
       />
 
+      <AdminAuthModal
+        isOpen={isAdminAuthOpen}
+        defaultPhone={user.phone}
+        onClose={() => setIsAdminAuthOpen(false)}
+        onSuccess={handleAdminAuthSuccess}
+      />
+
       {user && (
         <DepositModal
           isOpen={isDepositOpen}
           userId={user.id}
+          minDeposit={siteSettings.minDeposit}
           onClose={() => setIsDepositOpen(false)}
           onProceedToCheckout={handleProceedToCheckout}
         />

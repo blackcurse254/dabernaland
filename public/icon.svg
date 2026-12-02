@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#2a1d06"/>
+      <stop offset="55%" stop-color="#0b0c10"/>
+      <stop offset="100%" stop-color="#030406"/>
+    </radialGradient>
+    <linearGradient id="goldBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE600"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <radialGradient id="goldBall" cx="35%" cy="28%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="22%" stop-color="#FFF0A8"/>
+      <stop offset="58%" stop-color="#F59E0B"/>
+      <stop offset="88%" stop-color="#B45309"/>
+      <stop offset="100%" stop-color="#451A03"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)"/>
+  <rect x="26" y="26" width="460" height="460" rx="94" stroke="url(#goldBorder)" stroke-width="10" stroke-opacity="0.75"/>
+
+  <!-- Outer Gold Ring -->
+  <circle cx="256" cy="256" r="148" fill="#0B0E14" stroke="url(#goldBorder)" stroke-width="14"/>
+  <!-- Inner 3D Gold Ball -->
+  <circle cx="256" cy="256" r="118" fill="url(#goldBall)"/>
+  <!-- Inner Ivory Badge -->
+  <circle cx="256" cy="256" r="64" fill="#FFFDF5" fill-opacity="0.94" stroke="#B45309" stroke-width="4"/>
+
+  <!-- Stylized "90" Deberna emblem -->
+  <text x="256" y="274" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="64" fill="#090A0E" letter-spacing="-2">90</text>
+
+  <!-- Crown diamond accents -->
+  <path d="M256 76 L272 98 L256 120 L240 98 Z" fill="#FFE600"/>
+  <circle cx="132" cy="132" r="7" fill="#FFE600" fill-opacity="0.7"/>
+  <circle cx="380" cy="132" r="7" fill="#FFE600" fill-opacity="0.7"/>
+  <circle cx="132" cy="380" r="7" fill="#F59E0B" fill-opacity="0.6"/>
+  <circle cx="380" cy="380" r="7" fill="#F59E0B" fill-opacity="0.6"/>
+</svg>

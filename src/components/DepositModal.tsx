@@ -10,6 +10,7 @@ import { requestDeposit } from '../services/api';
 interface DepositModalProps {
   isOpen: boolean;
   userId: string;
+  minDeposit?: number;
   onClose: () => void;
   onProceedToCheckout: (trackingCode: string, amount: number, gateway: string) => void;
 }
@@ -17,10 +18,11 @@ interface DepositModalProps {
 export const DepositModal: React.FC<DepositModalProps> = ({
   isOpen,
   userId,
+  minDeposit = 10000,
   onClose,
   onProceedToCheckout,
 }) => {
-  const [amount, setAmount] = useState<number>(100000);
+  const [amount, setAmount] = useState<number>(Math.max(100000, minDeposit));
   const [gateway, setGateway] = useState<'zibal' | 'zarinpal' | 'saman'>('zibal');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,8 +35,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (amount < 10000) {
-      setError('حداقل مبلغ شارژ ۱۰،۰۰۰ تومان می‌باشد.');
+    if (amount < minDeposit) {
+      setError(`حداقل مبلغ شارژ ${minDeposit.toLocaleString('fa-IR')} تومان می‌باشد.`);
       return;
     }
 
@@ -56,10 +58,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-      <div className="relative w-full max-w-sm glass-card border border-slate-700/80 rounded-3xl p-6 shadow-2xl">
+      <div className="relative w-full max-w-sm max-h-[90dvh] overflow-y-auto card-3d border border-amber-500/35 rounded-3xl p-5 sm:p-6 shadow-2xl">
         <button
           onClick={onClose}
-          className="absolute top-4 left-4 w-8 h-8 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors"
+          className="absolute top-3 left-3 w-11 h-11 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
+          aria-label="بستن"
         >
           <X className="w-4 h-4" />
         </button>
@@ -70,7 +73,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           </div>
           <h3 className="text-lg font-bold text-white">افزایش موجودی کیف پول</h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            مبلغ مورد نظر خود را جهت شارژ آنی انتخاب یا وارد فرمایید
+            حداقل شارژ {minDeposit.toLocaleString('fa-IR')} تومان
           </p>
         </div>
 
@@ -93,7 +96,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   type="button"
                   key={amt}
                   onClick={() => setAmount(amt)}
-                  className={`h-11 rounded-xl text-xs font-bold transition-all border ${
+                  className={`min-h-[44px] rounded-xl text-xs font-bold transition-all border ${
                     amount === amt
                       ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
                       : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
@@ -109,7 +112,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   type="button"
                   key={amt}
                   onClick={() => setAmount(amt)}
-                  className={`h-11 rounded-xl text-xs font-bold transition-all border ${
+                  className={`min-h-[44px] rounded-xl text-xs font-bold transition-all border ${
                     amount === amt
                       ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
                       : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
@@ -128,7 +131,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             </label>
             <input
               type="number"
-              min={10000}
+              min={minDeposit}
               step={10000}
               value={amount}
               onChange={(e) => setAmount(Number(e.target.value))}
@@ -151,9 +154,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   type="button"
                   key={gw.id}
                   onClick={() => setGateway(gw.id as 'zibal' | 'zarinpal' | 'saman')}
-                  className={`p-2.5 rounded-xl text-xs font-medium border text-center transition-all ${
+                  className={`min-h-[44px] p-2 rounded-xl text-xs font-medium border text-center transition-all ${
                     gateway === gw.id
-                      ? 'bg-purple-600/20 text-purple-300 border-purple-500'
+                      ? 'bg-amber-500/20 text-[#FFE600] border-amber-400'
                       : 'bg-slate-900/60 text-slate-400 border-slate-800 hover:border-slate-700'
                   }`}
                 >

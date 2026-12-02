@@ -32,13 +32,21 @@ function getAudioContext(): AudioContext | null {
     }
   }
   if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
+    audioCtx.resume().catch(() => {});
   }
   return audioCtx;
 }
 
+function readInitialMuted(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('deberna_muted') === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export const SoundEngine = {
-  isMuted: false,
+  isMuted: readInitialMuted(),
 
   setMuted(muted: boolean) {
     this.isMuted = muted;
@@ -51,9 +59,11 @@ export const SoundEngine = {
 
   getMuted(): boolean {
     try {
-      return localStorage.getItem('deberna_muted') === 'true';
+      const val = localStorage.getItem('deberna_muted') === 'true';
+      this.isMuted = val;
+      return val;
     } catch {
-      return false;
+      return this.isMuted;
     }
   },
 

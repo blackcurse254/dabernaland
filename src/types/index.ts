@@ -12,6 +12,7 @@ export interface User {
   balance: number;
   spinsLeft: number;
   createdAt: string;
+  isBanned?: boolean;
   stats: {
     gamesPlayed: number;
     wins: number;
@@ -63,6 +64,8 @@ export interface GameRoom {
   line2Prize: number;
   tombolaPrize: number; // جایزه دبرنا پر
   status: 'waiting' | 'playing' | 'ended';
+  isPaused?: boolean;
+  isEnabled?: boolean;
   countdown: number; // Countdown in seconds (e.g. 172 for 02:52)
   drawnNumbers: number[];
   currentDrawnNumber: number | null;
@@ -77,3 +80,58 @@ export interface GameRoom {
 }
 
 export type TabType = 'home' | 'wheel' | 'wallet' | 'rules' | 'profile';
+
+export type AdminPermission =
+  | 'manage_rooms'
+  | 'live_spectate'
+  | 'manage_users_wallet'
+  | 'manage_site_settings'
+  | 'manage_admins';
+
+export interface AdminAccount {
+  id: string;
+  name: string;
+  username: string;
+  phone: string;
+  isSuperAdmin: boolean;
+  isActive: boolean;
+  permissions: AdminPermission[];
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+export interface SiteSettings {
+  siteTitle: string;
+  siteSubtitle: string;
+  announcementText: string;
+  showAnnouncement: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  registrationEnabled: boolean;
+  wheelEnabled: boolean;
+  wheelSpinPrice: number;
+  supportTelegram: string;
+  minDeposit: number;
+  minWithdraw: number;
+  rulesText: string;
+}
+
+export interface RoomChatMessage {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  time: string;
+}
+
+export interface AdminOverviewStats {
+  totalUsers: number;
+  onlinePlayers: number;
+  totalRooms: number;
+  activePlayingRooms: number;
+  totalSoldCards: number;
+  totalTransactionsVolume: number;
+  pendingWithdrawals: number;
+  totalAdmins: number;
+}
+
